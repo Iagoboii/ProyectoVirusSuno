@@ -1,13 +1,10 @@
-/* ini_style_2.css - Estilos del escritorio de Windows XP */
-
-/* --- NUEVO: ESTILOS PANTALLA DE INICIO (Welcome Screen XP) --- */
+/* --- ESTILOS PANTALLA DE INICIO (Welcome Screen XP) --- */
 #boot-screen {
     position: fixed;
     top: 0;
     left: 0;
     width: 100vw;
     height: 100vh;
-    /* Degradado azul clásico de la pantalla de bienvenida */
     background: linear-gradient(to bottom, #5a7edc 0%, #3a54b4 100%);
     z-index: 9999;
     display: flex;
@@ -35,7 +32,7 @@
 }
 
 .win-logo {
-    width: 150px; /* Ajusta según el tamaño de tu imagen */
+    width: 150px;
     margin-bottom: 20px;
 }
 
@@ -69,7 +66,6 @@
     transition: background-color 0.2s;
 }
 
-
 .user-profile.clickable {
     cursor: pointer;
 }
@@ -93,7 +89,6 @@
     text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
 }
 
-/* Franjas decorativas opcionales */
 .welcome-top-bar {
     position: absolute;
     top: 0;
@@ -110,9 +105,7 @@
     background-color: #003399; 
 }
 
-/* ----------------------------------------- */
-
-
+/* --- ESTILOS DEL ESCRITORIO --- */
 body {
     margin: 0;
     overflow: hidden;
@@ -123,31 +116,41 @@ body {
     background-position: center;
     height: 100vh;
     user-select: none;
-
 }
 
+/* Evita que el iframe de Twitch capture el ratón al arrastrar ventanas */
+body.dragging-window iframe {
+    pointer-events: none;
+}
 
 body.hacked-desktop {
-    
     background-image: url('bg/bg_wannacry.jpg'); 
 }
-
-
 
 #desktop {
     position: relative;
     height: calc(100vh - 30px); 
     padding: 10px;
+    box-sizing: border-box;
 }
 
+#icons-container {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    height: 100%;
+    gap: 15px;
+    pointer-events: none;
+}
 
 .desktop-icon {
-    width: 75px;
+    width: 85px;
     display: flex;
     flex-direction: column;
     align-items: center;
     cursor: pointer;
-    margin-bottom: 15px;
+    pointer-events: auto;
 }
 
 .desktop-icon:hover span {
@@ -160,6 +163,13 @@ body.hacked-desktop {
     background-color: rgba(255, 255, 255, 0.3);
     border: 1px dashed #fff;
     margin-bottom: 5px;
+    background-size: cover;
+    background-position: center;
+}
+
+.txt-icon {
+    background-color: rgba(255, 255, 255, 0.8);
+    border: 1px solid #333;
 }
 
 .desktop-icon span {
@@ -169,30 +179,46 @@ body.hacked-desktop {
     text-align: center;
     padding: 2px;
     border-radius: 2px;
+    word-break: break-word;
 }
 
-/* Estilos de la Ventana */
+/* --- ESTILOS DE LAS VENTANAS --- */
 .window {
     position: absolute;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
     background: #ece9d8; 
-    border: 3px solid #0055e5;
+    border: 3px solid #5a7edc;
     border-radius: 8px 8px 0 0;
-    box-shadow: 2px 2px 10px rgba(0,0,0,0.5);
-    display: none; /* Oculto al inicio */
+    box-shadow: 2px 2px 10px rgba(0,0,0,0.4);
+    display: none;
     z-index: 100;
 }
 
+.window.active-window,
+.error-window.active-window {
+    border-color: #0055e5;
+    box-shadow: 4px 4px 18px rgba(0,0,0,0.75);
+}
+
+.error-window.critical.active-window {
+    border-color: #cc0000;
+}
+
 .title-bar {
-    background: linear-gradient(to right, #0058e6, #3a93ff);
-    padding: 3px 5px;
+    background: linear-gradient(to right, #4a6eb5, #7fa3e0);
+    padding: 4px 6px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     border-top-left-radius: 5px;
     border-top-right-radius: 5px;
+    cursor: move;
+}
+
+.window.active-window .title-bar {
+    background: linear-gradient(to right, #0058e6, #3a93ff);
 }
 
 .title-text {
@@ -200,6 +226,7 @@ body.hacked-desktop {
     font-weight: bold;
     font-size: 13px;
     text-shadow: 1px 1px 1px #003399;
+    pointer-events: none;
 }
 
 .close-btn {
@@ -227,7 +254,168 @@ body.hacked-desktop {
     background-color: #000; 
 }
 
-/* Estilos de la Barra de tareas */
+/* --- VENTANA DEL CHAT DE TWITCH --- */
+#twitch-window {
+    width: 340px;
+    height: 520px;
+    top: 30px;
+    right: 25px;
+    left: auto;
+    transform: none;
+    flex-direction: column;
+}
+
+#twitch-window .title-bar {
+    background: linear-gradient(to right, #5a2ca0, #9146ff);
+}
+
+#twitch-chat-container {
+    width: 100%;
+    height: calc(100% - 28px);
+    background-color: #18181b;
+    padding: 4px;
+    box-sizing: border-box;
+}
+
+.twitch-iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+}
+
+/* --- VENTANAS DE DOCUMENTOS INDIVIDUALES --- */
+.doc-window {
+    width: 520px;
+    display: block;
+    transform: none;
+}
+
+.doc-content {
+    background-color: #ffffff;
+    color: #000000;
+    margin: 4px;
+    padding: 15px;
+    border: 2px inset #d4d0c8;
+    font-family: 'Courier New', Courier, monospace;
+    height: 360px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    box-sizing: border-box;
+}
+
+.doc-top-section {
+    display: flex;
+    flex-direction: row;
+    gap: 15px;
+    align-items: flex-start;
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 15px;
+}
+
+.doc-image {
+    width: 130px;
+    height: 130px;
+    object-fit: cover;
+    border: 2px solid #000;
+    background-color: #eee;
+    flex-shrink: 0;
+}
+
+.doc-text-top-right {
+    flex: 1;
+    font-size: 14px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+}
+
+.doc-text-bottom-section {
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    flex: 1;
+}
+
+/* --- MONITOR TERMINAL --- */
+#monitor {
+    width: 850px !important;  
+    height: 600px !important; 
+    border: 2px solid white;
+    position: relative; 
+    overflow: hidden; 
+    background: black;
+}
+
+#terminal-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 20px;
+    box-sizing: border-box;
+    overflow: hidden; 
+    z-index: 10 !important; 
+    display: flex !important;
+    align-items: flex-start !important; 
+    font-size: 22px !important;
+}
+
+#terminal-output {
+    display: block !important;
+    margin: 0 !important;
+    text-align: left !important;
+    color: hsl(288, 84%, 70%) !important; 
+    text-shadow: 0 0 5px hsl(288, 84%, 70%) !important;
+    width: 100% !important;
+    font-family: monospace !important;
+    white-space: pre-wrap;
+}
+
+#glare {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1; 
+    background: radial-gradient(hsl(312, 32%, 21%) 0%, hsl(323, 52%, 5%) 70%);
+    pointer-events: none;
+}
+
+@keyframes lines {
+    0% {background-position: 0px 0px}
+    50% {background-position: 0px 0px}
+    51% {background-position: 0px 2px}
+    100% {background-position: 0px 2px}
+}
+
+#interlaced {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    pointer-events: none;
+    background: repeating-linear-gradient(transparent 0px 1px, hsl(154 0% 0%/.2) 3px 4px);
+    animation: lines 0.06666666s linear infinite;
+}
+
+@keyframes blink {
+    0% {opacity: 0}
+    30% {opacity: 1}
+    70% {opacity: 1}
+    100% {opacity: 0}
+}
+
+.blink {
+    animation: blink 0.4s linear infinite;
+}
+
+/* --- BARRA DE TAREAS --- */
 #taskbar {
     position: absolute;
     bottom: 0;
@@ -237,7 +425,7 @@ body.hacked-desktop {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    z-index: 1000;
+    z-index: 50;
 }
 
 #start-btn {
@@ -249,7 +437,7 @@ body.hacked-desktop {
     font-size: 14px;
     display: flex;
     align-items: center;
-    padding: 0 15px 0 15px;
+    padding: 0 15px;
     border-radius: 0 15px 15px 0;
     box-shadow: inset 1px 1px 2px rgba(255,255,255,0.4), 2px 0 3px rgba(0,0,0,0.3);
     cursor: pointer;
@@ -267,59 +455,20 @@ body.hacked-desktop {
     box-shadow: inset 1px 0 2px rgba(255,255,255,0.3);
 }
 
-#comando-input {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0; 
-    z-index: 10;
-    cursor: text;
-}
-
-/* Tamaño ventana */
-#monitor {
-    width: 850px !important;  
-    height: 600px !important; 
-}
-
-
-#terminal-content {
-    font-size: 22px !important;
-}
-
-
-.window {
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-}
-
-#terminal-content {
-    z-index: 10 !important; 
-    display: flex !important;
-    align-items: flex-start !important; 
-}
-
-#terminal-output {
-    display: block !important;
-    margin: 0 !important;
-    text-align: left !important;
-    color: hsl(288, 84%, 70%) !important; 
-    text-shadow: 0 0 5px hsl(288, 84%, 70%) !important;
-    width: 100% !important;
-    font-family: monospace !important;
-}
-
-#error-container {
+/* --- VENTANAS DE ERROR Y MINIJUEGOS --- */
+#error-container,
+#docs-container {
     position: absolute;
     top: 0;
     left: 0;
     width: 100%;
     height: 100%;
     pointer-events: none; 
-    z-index: 2000;
+}
+
+.doc-window,
+.error-window {
+    pointer-events: auto;
 }
 
 .error-window {
@@ -329,13 +478,16 @@ body.hacked-desktop {
     border-radius: 5px 5px 0 0;
     box-shadow: 3px 3px 15px rgba(0,0,0,0.6);
     width: 250px;
-    pointer-events: auto; 
 }
 
-/* Variante roja para la Fase 6 */
 .error-window.critical {
     border-color: #aa0000;
 }
+
+.error-window.minigame-window {
+    width: 300px;
+}
+
 .error-window.critical .error-title-bar {
     background: linear-gradient(to right, #aa0000, #ff3333);
 }
@@ -348,6 +500,7 @@ body.hacked-desktop {
     align-items: center;
     border-top-left-radius: 3px;
     border-top-right-radius: 3px;
+    cursor: move;
 }
 
 .error-title-text {
@@ -355,6 +508,7 @@ body.hacked-desktop {
     font-weight: bold;
     font-size: 11px;
     margin-left: 5px;
+    pointer-events: none;
 }
 
 .error-close-btn {
@@ -380,6 +534,14 @@ body.hacked-desktop {
     gap: 10px;
 }
 
+.error-header-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    justify-content: center;
+}
+
 .error-message {
     font-size: 12px;
     text-align: center;
@@ -387,11 +549,115 @@ body.hacked-desktop {
     font-weight: bold;
 }
 
+.minigame-status {
+    font-size: 11px;
+    font-weight: bold;
+    color: #990000;
+    min-height: 15px;
+    text-align: center;
+}
+
 .error-ok-btn {
-    padding: 2px 15px;
+    padding: 4px 16px;
     cursor: pointer;
     background-color: #f0f0f0;
-    border: 1px solid #999;
+    border: 2px outset #ffffff;
+    font-family: 'Tahoma', sans-serif;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.error-ok-btn:active {
+    border-style: inset;
+}
+
+/* Minijuego 1: Simón Dice */
+.simon-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 65px);
+    grid-template-rows: repeat(2, 50px);
+    gap: 8px;
+}
+
+.simon-btn {
+    border: 2px solid #222;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.45;
+    transition: opacity 0.1s, transform 0.1s, box-shadow 0.1s;
+}
+
+.simon-btn.simon-0 { background-color: #e52521; }
+.simon-btn.simon-1 { background-color: #43b047; }
+.simon-btn.simon-2 { background-color: #049cd8; }
+.simon-btn.simon-3 { background-color: #fbd000; }
+
+.simon-btn.lit {
+    opacity: 1;
+    transform: scale(1.06);
+    box-shadow: 0 0 12px currentColor, inset 0 0 8px white;
+}
+
+/* Minijuego 2: Poner Código */
+.code-display {
+    background-color: #111;
+    color: #00ff66;
+    font-family: 'Courier New', monospace;
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 5px;
+    padding: 6px 14px;
+    border: 2px inset #666;
+    user-select: none;
+}
+
+.minigame-input {
+    width: 150px;
+    padding: 4px 6px;
+    text-align: center;
+    font-family: 'Courier New', monospace;
+    font-size: 15px;
+    font-weight: bold;
+    text-transform: uppercase;
+    border: 2px inset #999;
+    user-select: text;
+}
+
+/* Minijuego 3: Barra de Calibración (Juego rápido) */
+.timing-track {
+    position: relative;
+    width: 240px;
+    height: 24px;
+    background-color: #1c1c1c;
+    border: 2px inset #666;
+    overflow: hidden;
+}
+
+.timing-zone {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background-color: #2ecc71;
+    opacity: 0.85;
+}
+
+.timing-cursor {
+    position: absolute;
+    top: 0;
+    width: 8px;
+    height: 100%;
+    background-color: #ffffff;
+    box-shadow: 0 0 6px #ffffff;
+}
+
+@keyframes shakeWindow {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+}
+
+.shake-error {
+    animation: shakeWindow 0.2s ease-in-out 2;
 }
 
 #flash-effect {

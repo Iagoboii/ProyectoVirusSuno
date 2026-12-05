@@ -11,26 +11,19 @@
     <!-- PANTALLA DE INICIO CLÁSICA XP -->
     <div id="boot-screen">
         <div class="welcome-container">
-            <!-- Lado Izquierdo: Logo y texto -->
             <div class="welcome-left">
-                <!-- Puedes cambiar 'img/winxp_logo.png' por tu propia imagen del logo -->
                 <img src="img/winxp_logo.png" alt="Logo" class="win-logo">
                 <p>Para empezar, haga clic en su nombre de usuario</p>
             </div>
             
-            <!-- Línea divisoria central -->
             <div class="welcome-divider"></div>
             
-            <!-- Lado Derecho: Usuarios -->
             <div class="welcome-right">
-                <!-- Usuario 1 (Falso) -->
                 <div class="user-profile">
-                    <!-- Puedes usar tus propias imágenes para los avatares -->
                     <img src="img/avatar_1.png" alt="Suno" class="user-avatar">
                     <span class="user-name">Administrador</span>
                 </div>
                 
-                <!-- Usuario 2 (El que hay que pulsar) -->
                 <div class="user-profile clickable" onclick="iniciarSesion()">
                     <img src="img/avatar_2.png" alt="Invitado" class="user-avatar">
                     <span class="user-name">Invitado</span>
@@ -42,13 +35,24 @@
         <div class="welcome-bottom-bar"></div>
     </div>
 
-    <!-- EL ESCRITORIO (Oculto al principio) -->
+    <!-- EL ESCRITORIO -->
     <div id="desktop" style="display: none;">
-        <div class="desktop-icon" ondblclick="openWindow()">
-            <div class="icon-img-placeholder"></div>
-            <span>device_access.exe</span>
+        
+        <!-- Contenedor de íconos del escritorio -->
+        <div id="icons-container">
+            <div class="desktop-icon" ondblclick="openWindow()">
+                <div class="icon-img-placeholder app-icon"></div>
+                <span>device_access.exe</span>
+            </div>
+
+            <!-- Archivo inicial ya generado en el escritorio (ID 0) -->
+            <div class="desktop-icon" ondblclick="abrirDocumento(0)">
+                <div class="icon-img-placeholder txt-icon"></div>
+                <span id="nombre-doc-0">Informe_0.txt</span>
+            </div>
         </div>
 
+        <!-- Ventana del terminal de hackeo -->
         <div id="game-window" class="window">
             <div class="title-bar">
                 <span class="title-text">Símbolo del sistema - device_access.exe</span>
@@ -64,7 +68,20 @@
                 </div>
             </div>
         </div>
+
+        <!-- NUEVO: Ventana del Chat de Twitch (se abre automáticamente si hay directo) -->
+        <div id="twitch-window" class="window">
+            <div class="title-bar">
+                <span class="title-text" id="twitch-window-title">Twitch Chat - EN DIRECTO</span>
+                <button class="close-btn" onclick="cerrarVentanaTwitch()">X</button>
+            </div>
+            <div id="twitch-chat-container"></div>
+        </div>
+
+        <!-- Contenedor de ventanas de documentos -->
+        <div id="docs-container"></div>
         
+        <!-- Contenedor de ventanas de error -->
         <div id="error-container"></div>
     </div>
 
@@ -72,6 +89,7 @@
         <div id="start-btn"><i>Inicio</i></div>
         <div id="system-tray"><span id="clock">3:37 AM</span></div>
     </div>
+
     <div id="flash-effect"></div>
     <script src="ini_script.js"></script>
 </body>
