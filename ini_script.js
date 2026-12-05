@@ -1,13 +1,7 @@
 // --- CONFIGURACIÓN GENERAL ---
 const palabraClaveBase = "DEACTIVATE.MODULE/"; 
-const tiempoTotalEspera = 300; 
-
-// --- CONFIGURACIÓN DE TWITCH ---
-const CANAL_TWITCH = "tu_usuario_de_twitch"; // Pon aquí el nombre del canal en minúsculas
-const FORZAR_CHAT_TWITCH = false; // Ponlo en true para probar la ventana aunque no esté en directo
-
-// --- CONFIGURACIÓN DE MINIJUEGOS (FASE 6) ---
-const MAX_ERRORES_FASE_6 = 3; // Límite de minijuegos abiertos al mismo tiempo en la fase final
+const tiempoTotalEspera = 10; 
+const MAX_ERRORES_FASE_6 = 3; 
 
 // --- CONFIGURACIÓN DE LOS DOCUMENTOS DE TEXTO ---
 const documentosData = {
@@ -56,9 +50,15 @@ const documentosData = {
 };
 
 let archivosGenerados = new Set([0]); 
-let twitchYaAbierto = false;
-let intervaloCheckTwitch = null;
 
+// Variables de estado de Twitch
+let canalTwitchActual = "";
+let modoPruebaTwitch = false;
+let twitchMonitoreoActivo = false;
+let intervaloCheckTwitch = null;
+let twitchSocket = null;
+
+// Variables de estado del juego
 let faseActual = 1;
 const totalFases = 6;
 let juegoActivo = false;
@@ -74,6 +74,7 @@ let temporizadorInterval;
 let generadorErroresTimeout;
 
 const gameWindow = document.getElementById('game-window');
+const twitchConfigWindow = document.getElementById('twitch-config-window');
 const twitchWindow = document.getElementById('twitch-window');
 const docsContainer = document.getElementById('docs-container');
 const iconsContainer = document.getElementById('icons-container');
@@ -96,61 +97,255 @@ function iniciarSesion() {
     setTimeout(() => {
         bootScreen.style.display = 'none';
     }, 1000);
-
-    // Comprueba si el canal de Twitch está en directo al entrar al escritorio
-    comprobarDirectoTwitch();
-    // Sigue comprobando cada 60 segundos por si inicia directo más tarde
-    intervaloCheckTwitch = setInterval(() => {
-        if (!twitchYaAbierto) comprobarDirectoTwitch();
-    }, 60000);
 }
 
-// --- DETECCIÓN DE DIRECTO Y CHAT DE TWITCH ---
-async function comprobarDirectoTwitch() {
-    if (twitchYaAbierto || !CANAL_TWITCH || CANAL_TWITCH === "tu_usuario_de_twitch") return;
+// --- CONFIGURACIÓN Y ACTIVACIÓN DE TWITCH DESDE LA APP ---
+function abrirConfigTwitch() {
+    twitchConfigWindow.style.display = 'block';
+    traerAlFrente(twitchConfigWindow);
+    const input = document.getElementById('twitch-url-input');
+    setTimeout(() => input.focus(), 50);
+}
 
+function cerrarConfigTwitch() {
+    twitchConfigWindow.style.display = 'none';
+}
+
+function extraerCanalTwitch(entrada) {
+    let texto = entrada.trim();
+    if (!texto) return "";
     try {
-        let estaEnDirecto = FORZAR_CHAT_TWITCH;
-
-        if (!estaEnDirecto) {
-            const respuesta = await fetch(`https://decapi.me/twitch/uptime/${encodeURIComponent(CANAL_TWITCH)}`);
-            const texto = (await respuesta.text()).toLowerCase();
-
-            // Si está offline o el canal no existe, decapi devuelve "offline" o "error"
-            if (respuesta.ok && !texto.includes("offline") && !texto.includes("error") && !texto.includes("no user")) {
-                estaEnDirecto = true;
+        if (texto.includes("twitch.tv/")) {
+            if (!texto.startsWith("http://") && !texto.startsWith("https://")) {
+                texto = "https://" + texto;
+            }
+            const url = new URL(texto);
+            const partes = url.pathname.split("/").filter(Boolean);
+            if (partes.length > 0) {
+                return partes[0].toLowerCase().replace(/[^a-z0-9_]/g, "");
             }
         }
+    } catch (e) {
+        // Si no es una URL válida, se limpia como nombre de canal
+    }
+    return texto.replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "");
+}
 
-        if (estaEnDirecto) {
-            twitchYaAbierto = true;
-            abrirVentanaTwitch();
+function actualizarEstadoTwitch(texto) {
+    const statusEl = document.getElementById('twitch-config-status');
+    if (statusEl) statusEl.textContent = `Estado: ${texto}`;
+}
+
+async function activarTwitchDesdeApp() {
+    const entrada = document.getElementById('twitch-url-input').value;
+    const modoPrueba = document.getElementById('twitch-test-mode').checked;
+    const canal = extraerCanalTwitch(entrada);
+
+    if (!canal) {
+        actualizarEstadoTwitch("Introduce un enlace o nombre de canal válido.");
+        return;
+    }
+
+    canalTwitchActual = canal;
+    modoPruebaTwitch = modoPrueba;
+    twitchMonitoreoActivo = true;
+
+    if (intervaloCheckTwitch) {
+        clearInterval(intervaloCheckTwitch);
+        intervaloCheckTwitch = null;
+    }
+
+    if (modoPruebaTwitch) {
+        actualizarEstadoTwitch(`Modo prueba activado para "${canalTwitchActual}".`);
+        abrirVentanaTwitch(canalTwitchActual, true);
+        return;
+    }
+
+    actualizarEstadoTwitch(`Comprobando si "${canalTwitchActual}" está en directo...`);
+    await comprobarDirectoTwitch();
+
+    intervaloCheckTwitch = setInterval(() => {
+        if (twitchMonitoreoActivo && twitchWindow.style.display !== 'flex') {
+            comprobarDirectoTwitch();
+        }
+    }, 30000);
+}
+
+function desactivarTwitch() {
+    twitchMonitoreoActivo = false;
+    if (intervaloCheckTwitch) {
+        clearInterval(intervaloCheckTwitch);
+        intervaloCheckTwitch = null;
+    }
+    cerrarVentanaTwitch();
+    actualizarEstadoTwitch("Inactivo.");
+}
+
+async function comprobarDirectoTwitch() {
+    if (!canalTwitchActual || !twitchMonitoreoActivo) return;
+
+    try {
+        const respuesta = await fetch(`https://decapi.me/twitch/uptime/${encodeURIComponent(canalTwitchActual)}`);
+        const texto = (await respuesta.text()).toLowerCase();
+
+        if (respuesta.ok && !texto.includes("offline") && !texto.includes("error") && !texto.includes("no user")) {
+            actualizarEstadoTwitch(`"${canalTwitchActual}" está EN DIRECTO. Chat abierto.`);
+            abrirVentanaTwitch(canalTwitchActual, false);
+        } else {
+            actualizarEstadoTwitch(`"${canalTwitchActual}" está offline. Esperando directo (o activa Modo prueba).`);
         }
     } catch (error) {
-        console.warn("No se pudo comprobar el estado de Twitch:", error);
+        actualizarEstadoTwitch("No se pudo verificar si está en directo. Usa el Modo prueba para abrirlo.");
     }
 }
 
-function abrirVentanaTwitch() {
+function abrirVentanaTwitch(canal, esPrueba) {
     const chatContainer = document.getElementById('twitch-chat-container');
-    const dominioActual = window.location.hostname || "localhost";
 
-    document.getElementById('twitch-window-title').textContent = `Twitch Chat - ${CANAL_TWITCH} (EN DIRECTO)`;
-
-    if (!chatContainer.querySelector('iframe')) {
-        const iframe = document.createElement('iframe');
-        iframe.src = `https://www.twitch.tv/embed/${encodeURIComponent(CANAL_TWITCH)}/chat?parent=${dominioActual}&darkpopout`;
-        iframe.className = 'twitch-iframe';
-        chatContainer.appendChild(iframe);
+    // Cerrar cualquier conexión WebSocket anterior
+    if (twitchSocket) {
+        twitchSocket.close();
+        twitchSocket = null;
     }
+    chatContainer.innerHTML = "";
 
+    const etiqueta = esPrueba ? "MODO PRUEBA" : "EN DIRECTO";
+    document.getElementById('twitch-window-title').textContent = `Twitch Chat - ${canal} (${etiqueta})`;
+
+    // Fija la ventana en el lado derecho de la pantalla siempre que se activa
+    twitchWindow.style.transform = 'none';
+    twitchWindow.style.left = 'auto';
+    twitchWindow.style.right = '10px';
+    twitchWindow.style.top = '10px';
     twitchWindow.style.display = 'flex';
     traerAlFrente(twitchWindow);
+
+    // Si está en GitHub Pages o servidor local (http/https), usa el chat oficial de Twitch
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+        const dominioActual = window.location.hostname;
+        const iframe = document.createElement('iframe');
+        iframe.src = `https://www.twitch.tv/embed/${encodeURIComponent(canal)}/chat?parent=${encodeURIComponent(dominioActual)}&darkpopout`;
+        iframe.className = 'twitch-iframe';
+        chatContainer.appendChild(iframe);
+    } else {
+        // Si abres index.html directamente desde tu carpeta (file://), Twitch bloquea iframes.
+        // Conectamos al chat real en vivo por WebSocket para que funcione igual.
+        iniciarChatWebSocketLocal(canal, esPrueba, chatContainer);
+    }
+}
+
+function iniciarChatWebSocketLocal(canal, esPrueba, contenedor) {
+    const banner = document.createElement('div');
+    banner.className = 'local-chat-banner';
+    banner.innerHTML = `
+        <span>Chat en vivo (modo local)</span>
+        ${esPrueba ? '<button class="local-chat-test-btn" id="btn-simular-chat">Simular msg</button>' : ''}
+    `;
+
+    const listaMensajes = document.createElement('div');
+    listaMensajes.className = 'local-chat-messages';
+
+    contenedor.appendChild(banner);
+    contenedor.appendChild(listaMensajes);
+
+    function agregarSistema(texto) {
+        const div = document.createElement('div');
+        div.className = 'local-chat-system';
+        div.textContent = texto;
+        listaMensajes.appendChild(div);
+        listaMensajes.scrollTop = listaMensajes.scrollHeight;
+    }
+
+    function agregarMensaje(usuario, color, mensaje) {
+        const linea = document.createElement('div');
+        linea.className = 'local-chat-line';
+
+        const spanUser = document.createElement('span');
+        spanUser.className = 'local-chat-user';
+        spanUser.style.color = color || '#bf94ff';
+        spanUser.textContent = `${usuario}:`;
+
+        const spanMsg = document.createElement('span');
+        spanMsg.textContent = mensaje;
+
+        linea.appendChild(spanUser);
+        linea.appendChild(spanMsg);
+        listaMensajes.appendChild(linea);
+        listaMensajes.scrollTop = listaMensajes.scrollHeight;
+    }
+
+    if (esPrueba) {
+        const btnSim = banner.querySelector('#btn-simular-chat');
+        const ejemplos = [
+            ["ViewerXP", "#00ff7f", "¡Cuidado con los errores de la fase 6!"],
+            ["Hacker99", "#ff6b6b", "Parece que el sistema se está cayendo..."],
+            ["Mod_Bot", "#9146ff", "Conexión de prueba recibida correctamente."]
+        ];
+        btnSim.addEventListener('click', () => {
+            const rnd = ejemplos[Math.floor(Math.random() * ejemplos.length)];
+            agregarMensaje(rnd[0], rnd[1], rnd[2]);
+        });
+    }
+
+    agregarSistema(`Conectando al chat de #${canal}...`);
+
+    try {
+        const ws = new WebSocket("wss://irc-ws.chat.twitch.tv:443");
+        twitchSocket = ws;
+
+        ws.onopen = () => {
+            ws.send("CAP REQ :twitch.tv/tags");
+            ws.send("PASS SCHMOOPIIE");
+            ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
+            ws.send(`JOIN #${canal}`);
+            agregarSistema(`Conectado a #${canal}. En GitHub Pages cargará el chat oficial completo.`);
+        };
+
+        ws.onmessage = (event) => {
+            const lineas = event.data.split("\r\n");
+            lineas.forEach(linea => {
+                if (linea.startsWith("PING")) {
+                    ws.send("PONG :tmi.twitch.tv");
+                    return;
+                }
+                if (linea.includes("PRIVMSG")) {
+                    const matchColor = linea.match(/color=(#[0-9A-Fa-f]{6})/);
+                    const matchName = linea.match(/display-name=([^;]+)/);
+                    const matchMsg = linea.match(/PRIVMSG #[^\s]+ :(.*)/);
+
+                    if (matchMsg) {
+                        const color = matchColor ? matchColor[1] : "#bf94ff";
+                        const nombre = (matchName && matchName[1]) ? matchName[1] : "Usuario";
+                        agregarMensaje(nombre, color, matchMsg[1]);
+                    }
+                }
+            });
+        };
+
+        ws.onerror = () => {
+            agregarSistema("Error de conexión al chat de Twitch.");
+        };
+    } catch (err) {
+        agregarSistema("No se pudo iniciar la conexión WebSocket.");
+    }
 }
 
 function cerrarVentanaTwitch() {
     twitchWindow.style.display = 'none';
+    if (twitchSocket) {
+        twitchSocket.close();
+        twitchSocket = null;
+    }
+    document.getElementById('twitch-chat-container').innerHTML = "";
 }
+
+// Permite activar con Enter dentro del campo del enlace de Twitch
+document.getElementById('twitch-url-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        activarTwitchDesdeApp();
+    }
+});
 
 // --- SISTEMA DE DOCUMENTOS EN VENTANAS ÚNICAS ---
 function crearIconoDocumento(idFase) {
@@ -330,15 +525,27 @@ function iniciarFase(fase) {
 
 document.addEventListener('keydown', function(event) {
     if (!sistemaIniciado) return; 
+
+    // No interferir cuando el usuario escribe o pega en la configuración de Twitch
+    if (event.target.id === 'twitch-url-input') return;
+
     if (!juegoActivo) return;
 
+    // Retroceder de fase: Ctrl + Z
     if (event.ctrlKey && event.key.toLowerCase() === 'z') {
         event.preventDefault(); 
         retrocederFase();
         return;
     }
 
-    // No capturar teclas para la terminal si se está escribiendo dentro de un minijuego
+    // Avanzar de fase: Ctrl + Y
+    if (event.ctrlKey && event.key.toLowerCase() === 'y') {
+        event.preventDefault(); 
+        avanzarFase();
+        return;
+    }
+
+    // No capturar teclas para la terminal si se escribe dentro de un minijuego
     if (event.target.tagName === 'INPUT') return;
 
     if (esperando || erroresActivos > 0) return; 
@@ -422,14 +629,12 @@ function programarSiguienteError() {
     let tiempoBase = 4000 - (faseActual * 550); 
     if (tiempoBase < 500) tiempoBase = 500; 
     
-    // En la Fase 6 damos un pequeño margen extra porque los errores son minijuegos
     if (modoCritico) tiempoBase = 2500;
 
     let randomOffset = Math.random() * 2000;
     let tiempoParaError = tiempoBase + randomOffset;
 
     generadorErroresTimeout = setTimeout(() => {
-        // Evita saturar la pantalla con demasiados minijuegos a la vez en Fase 6
         if (!modoCritico || erroresActivos < MAX_ERRORES_FASE_6) {
             generarError();
             new Audio('eff/eff_error_winXp.mp3').play().catch(() => {});
@@ -453,7 +658,6 @@ function generarError() {
         errorDiv.style.left = `${Math.floor(Math.random() * maxX)}px`;
         errorDiv.style.top = `${Math.floor(Math.random() * maxY)}px`;
 
-        // Elige aleatoriamente uno de los 3 minijuegos
         const tipos = ['simon', 'codigo', 'barra'];
         const tipoElegido = tipos[Math.floor(Math.random() * tipos.length)];
 
@@ -484,10 +688,9 @@ function generarError() {
     traerAlFrente(errorDiv);
 }
 
-// Función auxiliar si el jugador intenta cerrar un minijuego con la X sin resolverlo
 window.rechazarCierreMinijuego = function(errorDiv) {
     errorDiv.classList.remove('shake-error');
-    void errorDiv.offsetWidth; // Reinicia la animación CSS
+    void errorDiv.offsetWidth;
     errorDiv.classList.add('shake-error');
     const status = errorDiv.querySelector('.minigame-status');
     if (status) status.textContent = "¡Bloqueado! Resuelve el fallo para cerrar.";
@@ -511,72 +714,103 @@ function construirMinijuegoSimon(errorDiv) {
                 <button class="simon-btn simon-2" data-id="2"></button>
                 <button class="simon-btn simon-3" data-id="3"></button>
             </div>
-            <span class="minigame-status">Observa la secuencia...</span>
+            <button class="error-ok-btn simon-replay-btn">Iniciar patrón</button>
+            <span class="minigame-status">Pulsa "Iniciar patrón" para comenzar.</span>
         </div>
     `;
 
     const botones = errorDiv.querySelectorAll('.simon-btn');
+    const replayBtn = errorDiv.querySelector('.simon-replay-btn');
     const statusEl = errorDiv.querySelector('.minigame-status');
-    const longitudSecuencia = 3; // Cambia a 4 si quieres más dificultad
+    const longitudSecuencia = 3;
     const secuencia = [];
     for (let i = 0; i < longitudSecuencia; i++) {
         secuencia.push(Math.floor(Math.random() * 4));
     }
 
-    let reproduciendo = true;
+    let iniciado = false;
+    let reproduciendo = false;
+    let completado = false;
     let indiceUsuario = 0;
+    let timeoutsActivos = [];
+
+    function limpiarTimeouts() {
+        timeoutsActivos.forEach(id => clearTimeout(id));
+        timeoutsActivos = [];
+        botones.forEach(b => b.classList.remove('lit'));
+    }
 
     function iluminarBoton(id, duracion = 300) {
         const btn = botones[id];
         if (!btn) return;
         btn.classList.add('lit');
-        setTimeout(() => btn.classList.remove('lit'), duracion);
+        const t = setTimeout(() => btn.classList.remove('lit'), duracion);
+        timeoutsActivos.push(t);
     }
 
     function reproducirSecuencia() {
-        if (!errorDiv.isConnected) return;
+        if (!errorDiv.isConnected || completado) return;
+        limpiarTimeouts();
+
+        iniciado = true;
         reproduciendo = true;
         indiceUsuario = 0;
+        replayBtn.disabled = true;
+        replayBtn.textContent = "Reproduciendo...";
+        statusEl.style.color = "#990000";
         statusEl.textContent = "Observa la secuencia...";
 
         secuencia.forEach((colorId, i) => {
-            setTimeout(() => {
+            const tPaso = setTimeout(() => {
                 if (!errorDiv.isConnected) return;
                 iluminarBoton(colorId, 320);
+
                 if (i === secuencia.length - 1) {
-                    setTimeout(() => {
+                    const tFin = setTimeout(() => {
                         if (!errorDiv.isConnected) return;
                         reproduciendo = false;
+                        replayBtn.disabled = false;
+                        replayBtn.textContent = "Repetir patrón";
                         statusEl.textContent = "¡Tu turno! Repítela.";
                     }, 380);
+                    timeoutsActivos.push(tFin);
                 }
-            }, 500 + (i * 550));
+            }, 350 + (i * 550));
+            timeoutsActivos.push(tPaso);
         });
     }
 
+    replayBtn.addEventListener('click', () => {
+        if (reproduciendo || completado) return;
+        reproducirSecuencia();
+    });
+
     botones.forEach(btn => {
         btn.addEventListener('click', () => {
-            if (reproduciendo) return;
+            if (!iniciado || reproduciendo || completado) return;
             const id = Number(btn.dataset.id);
             iluminarBoton(id, 200);
 
             if (id === secuencia[indiceUsuario]) {
                 indiceUsuario++;
                 if (indiceUsuario === secuencia.length) {
+                    completado = true;
                     reproduciendo = true;
+                    replayBtn.disabled = true;
                     statusEl.style.color = "#007700";
                     statusEl.textContent = "¡Secuencia restaurada!";
                     setTimeout(() => cerrarError(errorDiv), 250);
                 }
             } else {
-                statusEl.textContent = "¡Error! Repitiendo secuencia...";
+                indiceUsuario = 0;
+                statusEl.textContent = "¡Error! Repitiendo patrón...";
                 reproduciendo = true;
-                setTimeout(reproducirSecuencia, 750);
+                replayBtn.disabled = true;
+                const tErr = setTimeout(reproducirSecuencia, 700);
+                timeoutsActivos.push(tErr);
             }
         });
     });
-
-    reproducirSecuencia();
 }
 
 // MINIJUEGO 2: PONER UN CÓDIGO
@@ -630,10 +864,10 @@ function construirMinijuegoCodigo(errorDiv) {
     });
 }
 
-// MINIJUEGO 3: JUEGO RÁPIDO (CALIBRAR SEÑAL / BARRA EN MOVIMIENTO)
+// MINIJUEGO 3: CALIBRAR SEÑAL
 function construirMinijuegoBarra(errorDiv) {
-    let zonaInicio = 20 + Math.floor(Math.random() * 50); // Entre 20% y 70%
-    const zonaAncho = 22; // Ancho de la zona verde (%)
+    let zonaInicio = 20 + Math.floor(Math.random() * 50);
+    const zonaAncho = 22;
 
     errorDiv.innerHTML = `
         <div class="error-title-bar">
@@ -661,7 +895,7 @@ function construirMinijuegoBarra(errorDiv) {
 
     let posicion = 0;
     let direccion = 1;
-    const velocidad = 2.6; // Velocidad de la barra
+    const velocidad = 2.6;
 
     const animInterval = setInterval(() => {
         if (!errorDiv.isConnected) {

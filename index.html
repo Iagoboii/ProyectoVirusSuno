@@ -45,6 +45,12 @@
                 <span>device_access.exe</span>
             </div>
 
+            <!-- Icono para configurar y activar el chat de Twitch -->
+            <div class="desktop-icon" ondblclick="abrirConfigTwitch()">
+                <div class="icon-img-placeholder twitch-icon"></div>
+                <span>twitch_chat.exe</span>
+            </div>
+
             <!-- Archivo inicial ya generado en el escritorio (ID 0) -->
             <div class="desktop-icon" ondblclick="abrirDocumento(0)">
                 <div class="icon-img-placeholder txt-icon"></div>
@@ -69,7 +75,31 @@
             </div>
         </div>
 
-        <!-- NUEVO: Ventana del Chat de Twitch (se abre automáticamente si hay directo) -->
+        <!-- Ventana de configuración de Twitch -->
+        <div id="twitch-config-window" class="window">
+            <div class="title-bar">
+                <span class="title-text">Configuración - twitch_chat.exe</span>
+                <button class="close-btn" onclick="cerrarConfigTwitch()">X</button>
+            </div>
+            <div class="twitch-config-content">
+                <label for="twitch-url-input" class="config-label">Enlace o nombre del canal de Twitch:</label>
+                <input type="text" id="twitch-url-input" class="config-input" placeholder="https://www.twitch.tv/tu_canal" autocomplete="off">
+
+                <label class="config-checkbox-row">
+                    <input type="checkbox" id="twitch-test-mode">
+                    <span>Activar modo prueba (abrir aunque esté offline)</span>
+                </label>
+
+                <div class="config-buttons">
+                    <button class="error-ok-btn" onclick="activarTwitchDesdeApp()">Activar Chat</button>
+                    <button class="error-ok-btn" onclick="desactivarTwitch()">Desactivar</button>
+                </div>
+
+                <div id="twitch-config-status" class="config-status">Estado: Inactivo</div>
+            </div>
+        </div>
+
+        <!-- Ventana del Chat de Twitch (aparece a la derecha de la pantalla) -->
         <div id="twitch-window" class="window">
             <div class="title-bar">
                 <span class="title-text" id="twitch-window-title">Twitch Chat - EN DIRECTO</span>
