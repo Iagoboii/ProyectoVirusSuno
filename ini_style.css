@@ -393,6 +393,14 @@ body.hacked-desktop {
     margin-bottom: 6px;
 }
 
+.chat-emote {
+    height: 26px;
+    width: auto;
+    vertical-align: middle;
+    margin: -3px 2px 0 2px;
+    display: inline-block;
+}
+
 /* --- VENTANAS DE DOCUMENTOS INDIVIDUALES --- */
 .doc-window {
     width: 520px;

@@ -57,6 +57,9 @@ let modoPruebaTwitch = false;
 let twitchMonitoreoActivo = false;
 let intervaloCheckTwitch = null;
 let twitchSocket = null;
+let mapaEmotesBTTV = new Map();
+let bttvGlobalesCargados = false;
+let bttvCanalIdCargado = null;
 
 // Variables de estado del juego
 let faseActual = 1;
@@ -202,7 +205,6 @@ async function comprobarDirectoTwitch() {
 function abrirVentanaTwitch(canal, esPrueba) {
     const chatContainer = document.getElementById('twitch-chat-container');
 
-    // Cerrar cualquier conexión WebSocket anterior
     if (twitchSocket) {
         twitchSocket.close();
         twitchSocket = null;
@@ -212,7 +214,7 @@ function abrirVentanaTwitch(canal, esPrueba) {
     const etiqueta = esPrueba ? "MODO PRUEBA" : "EN DIRECTO";
     document.getElementById('twitch-window-title').textContent = `Twitch Chat - ${canal} (${etiqueta})`;
 
-    // Fija la ventana en el lado derecho de la pantalla siempre que se activa
+    // Fija la ventana a la derecha de la pantalla
     twitchWindow.style.transform = 'none';
     twitchWindow.style.left = 'auto';
     twitchWindow.style.right = '10px';
@@ -220,25 +222,165 @@ function abrirVentanaTwitch(canal, esPrueba) {
     twitchWindow.style.display = 'flex';
     traerAlFrente(twitchWindow);
 
-    // Si está en GitHub Pages o servidor local (http/https), usa el chat oficial de Twitch
-    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-        const dominioActual = window.location.hostname;
-        const iframe = document.createElement('iframe');
-        iframe.src = `https://www.twitch.tv/embed/${encodeURIComponent(canal)}/chat?parent=${encodeURIComponent(dominioActual)}&darkpopout`;
-        iframe.className = 'twitch-iframe';
-        chatContainer.appendChild(iframe);
-    } else {
-        // Si abres index.html directamente desde tu carpeta (file://), Twitch bloquea iframes.
-        // Conectamos al chat real en vivo por WebSocket para que funcione igual.
-        iniciarChatWebSocketLocal(canal, esPrueba, chatContainer);
+    iniciarChatWebSocket(canal, esPrueba, chatContainer);
+}
+
+// --- CARGA DE EMOTES DE BETTERTTV (GLOBALES Y DEL CANAL) ---
+async function cargarEmotesGlobalesBTTV() {
+    if (bttvGlobalesCargados) return;
+    try {
+        const res = await fetch("https://api.betterttv.net/3/cached/emotes/global");
+        if (!res.ok) return;
+        const emotes = await res.json();
+        emotes.forEach(emote => {
+            mapaEmotesBTTV.set(emote.code, `https://cdn.betterttv.net/emote/${emote.id}/2x`);
+        });
+        bttvGlobalesCargados = true;
+    } catch (e) {
+        console.warn("No se pudieron cargar los emotes globales de BetterTTV:", e);
     }
 }
 
-function iniciarChatWebSocketLocal(canal, esPrueba, contenedor) {
+async function cargarEmotesCanalBTTV(roomId, alCompletar) {
+    if (!roomId || bttvCanalIdCargado === roomId) return;
+    bttvCanalIdCargado = roomId;
+
+    try {
+        const res = await fetch(`https://api.betterttv.net/3/cached/users/twitch/${encodeURIComponent(roomId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const lista = [...(data.channelEmotes || []), ...(data.sharedEmotes || [])];
+
+        lista.forEach(emote => {
+            mapaEmotesBTTV.set(emote.code, `https://cdn.betterttv.net/emote/${emote.id}/2x`);
+        });
+
+        if (alCompletar && lista.length > 0) {
+            alCompletar(lista.length);
+        }
+    } catch (e) {
+        console.warn("No se pudieron cargar los emotes del canal de BetterTTV:", e);
+    }
+}
+
+async function obtenerIdYCargarBTTV(canal, alCompletar) {
+    try {
+        const res = await fetch(`https://decapi.me/twitch/id/${encodeURIComponent(canal)}`);
+        if (!res.ok) return;
+        const id = (await res.text()).trim();
+        if (/^\d+$/.test(id)) {
+            await cargarEmotesCanalBTTV(id, alCompletar);
+        }
+    } catch (e) {
+        // Si falla decapi.me, se obtendrá el room-id automáticamente desde ROOMSTATE del WebSocket
+    }
+}
+
+// --- PARSEO DE TAGS IRC Y RENDERIZADO DE EMOTES ---
+function parsearTagsIRC(linea) {
+    const tags = {};
+    if (!linea.startsWith("@")) return tags;
+    const finTags = linea.indexOf(" ");
+    if (finTags === -1) return tags;
+
+    const bloque = linea.slice(1, finTags);
+    bloque.split(";").forEach(par => {
+        const idx = par.indexOf("=");
+        if (idx !== -1) {
+            tags[par.slice(0, idx)] = par.slice(idx + 1);
+        }
+    });
+    return tags;
+}
+
+function construirContenidoConEmotes(mensaje, emotesTag) {
+    const fragmento = document.createDocumentFragment();
+    const caracteres = Array.from(mensaje); // Soporta emojis correctamente
+    const rangosTwitch = [];
+
+    // 1. Extraer posiciones de emotes nativos de Twitch
+    if (emotesTag) {
+        emotesTag.split("/").forEach(entrada => {
+            if (!entrada) return;
+            const [emoteId, posiciones] = entrada.split(":");
+            if (!emoteId || !posiciones) return;
+
+            posiciones.split(",").forEach(rango => {
+                const [inicio, fin] = rango.split("-").map(Number);
+                if (!isNaN(inicio) && !isNaN(fin)) {
+                    rangosTwitch.push({ inicio, fin, id: emoteId });
+                }
+            });
+        });
+        rangosTwitch.sort((a, b) => a.inicio - b.inicio);
+    }
+
+    // 2. Dividir el mensaje en texto plano y emotes de Twitch
+    const segmentos = [];
+    let cursor = 0;
+
+    rangosTwitch.forEach(rango => {
+        if (rango.inicio > cursor) {
+            segmentos.push({
+                tipo: "texto",
+                valor: caracteres.slice(cursor, rango.inicio).join("")
+            });
+        }
+        segmentos.push({
+            tipo: "twitch",
+            id: rango.id,
+            codigo: caracteres.slice(rango.inicio, rango.fin + 1).join("")
+        });
+        cursor = rango.fin + 1;
+    });
+
+    if (cursor < caracteres.length) {
+        segmentos.push({
+            tipo: "texto",
+            valor: caracteres.slice(cursor).join("")
+        });
+    }
+
+    // 3. Construir nodos DOM sustituyendo también palabras que coincidan con BetterTTV
+    segmentos.forEach(seg => {
+        if (seg.tipo === "twitch") {
+            const img = document.createElement("img");
+            img.src = `https://static-cdn.jtvnw.net/emoticons/v2/${seg.id}/default/dark/2.0`;
+            img.alt = seg.codigo;
+            img.title = seg.codigo;
+            img.className = "chat-emote";
+            fragmento.appendChild(img);
+        } else {
+            const tokens = seg.valor.split(/(\s+)/);
+            tokens.forEach(token => {
+                if (token && mapaEmotesBTTV.has(token)) {
+                    const img = document.createElement("img");
+                    img.src = mapaEmotesBTTV.get(token);
+                    img.alt = token;
+                    img.title = `${token} (BetterTTV)`;
+                    img.className = "chat-emote";
+                    fragmento.appendChild(img);
+                } else if (token) {
+                    fragmento.appendChild(document.createTextNode(token));
+                }
+            });
+        }
+    });
+
+    return fragmento;
+}
+
+// --- CHAT EN VIVO POR WEBSOCKET ---
+function iniciarChatWebSocket(canal, esPrueba, contenedor) {
+    // Reiniciar emotes de canal al cambiar de canal (los globales se recargan al instante)
+    mapaEmotesBTTV.clear();
+    bttvGlobalesCargados = false;
+    bttvCanalIdCargado = null;
+
     const banner = document.createElement('div');
     banner.className = 'local-chat-banner';
     banner.innerHTML = `
-        <span>Chat en vivo (modo local)</span>
+        <span>Twitch + BetterTTV</span>
         ${esPrueba ? '<button class="local-chat-test-btn" id="btn-simular-chat">Simular msg</button>' : ''}
     `;
 
@@ -248,42 +390,65 @@ function iniciarChatWebSocketLocal(canal, esPrueba, contenedor) {
     contenedor.appendChild(banner);
     contenedor.appendChild(listaMensajes);
 
+    const MAX_MENSAJES = 100;
+
+    function mantenerScroll(callback) {
+        const estabaAbajo = (listaMensajes.scrollHeight - listaMensajes.scrollTop - listaMensajes.clientHeight) < 60;
+        callback();
+        while (listaMensajes.children.length > MAX_MENSAJES) {
+            listaMensajes.removeChild(listaMensajes.firstChild);
+        }
+        if (estabaAbajo) {
+            listaMensajes.scrollTop = listaMensajes.scrollHeight;
+        }
+    }
+
     function agregarSistema(texto) {
-        const div = document.createElement('div');
-        div.className = 'local-chat-system';
-        div.textContent = texto;
-        listaMensajes.appendChild(div);
-        listaMensajes.scrollTop = listaMensajes.scrollHeight;
+        mantenerScroll(() => {
+            const div = document.createElement('div');
+            div.className = 'local-chat-system';
+            div.textContent = texto;
+            listaMensajes.appendChild(div);
+        });
     }
 
-    function agregarMensaje(usuario, color, mensaje) {
-        const linea = document.createElement('div');
-        linea.className = 'local-chat-line';
+    function agregarMensaje(usuario, color, mensaje, emotesTag = "") {
+        mantenerScroll(() => {
+            const linea = document.createElement('div');
+            linea.className = 'local-chat-line';
 
-        const spanUser = document.createElement('span');
-        spanUser.className = 'local-chat-user';
-        spanUser.style.color = color || '#bf94ff';
-        spanUser.textContent = `${usuario}:`;
+            const spanUser = document.createElement('span');
+            spanUser.className = 'local-chat-user';
+            spanUser.style.color = color || '#bf94ff';
+            spanUser.textContent = `${usuario}:`;
 
-        const spanMsg = document.createElement('span');
-        spanMsg.textContent = mensaje;
+            const spanMsg = document.createElement('span');
+            spanMsg.appendChild(construirContenidoConEmotes(mensaje, emotesTag));
 
-        linea.appendChild(spanUser);
-        linea.appendChild(spanMsg);
-        listaMensajes.appendChild(linea);
-        listaMensajes.scrollTop = listaMensajes.scrollHeight;
+            linea.appendChild(spanUser);
+            linea.appendChild(spanMsg);
+            listaMensajes.appendChild(linea);
+        });
     }
 
+    // Cargar emotes globales y del canal en paralelo
+    cargarEmotesGlobalesBTTV().then(() => {
+        obtenerIdYCargarBTTV(canal, (cantidad) => {
+            agregarSistema(`BetterTTV activo (+${cantidad} emotes del canal).`);
+        });
+    });
+
+    // Botón de prueba con emotes reales de Twitch y BetterTTV
     if (esPrueba) {
         const btnSim = banner.querySelector('#btn-simular-chat');
         const ejemplos = [
-            ["ViewerXP", "#00ff7f", "¡Cuidado con los errores de la fase 6!"],
-            ["Hacker99", "#ff6b6b", "Parece que el sistema se está cayendo..."],
-            ["Mod_Bot", "#9146ff", "Conexión de prueba recibida correctamente."]
+            ["ViewerXP", "#00ff7f", "catJAM ¡Cuidado con los errores de la fase 6! FeelsGoodMan", ""],
+            ["Hacker99", "#ff6b6b", "D: Parece que el sistema se está cayendo... SourPls", ""],
+            ["Mod_Bot", "#9146ff", "Kappa Conexión de prueba con Twitch y BTTV lista", "25:0-4"]
         ];
         btnSim.addEventListener('click', () => {
             const rnd = ejemplos[Math.floor(Math.random() * ejemplos.length)];
-            agregarMensaje(rnd[0], rnd[1], rnd[2]);
+            agregarMensaje(rnd[0], rnd[1], rnd[2], rnd[3]);
         });
     }
 
@@ -294,36 +459,62 @@ function iniciarChatWebSocketLocal(canal, esPrueba, contenedor) {
         twitchSocket = ws;
 
         ws.onopen = () => {
-            ws.send("CAP REQ :twitch.tv/tags");
+            ws.send("CAP REQ :twitch.tv/tags twitch.tv/commands");
             ws.send("PASS SCHMOOPIIE");
             ws.send(`NICK justinfan${Math.floor(10000 + Math.random() * 89999)}`);
             ws.send(`JOIN #${canal}`);
-            agregarSistema(`Conectado a #${canal}. En GitHub Pages cargará el chat oficial completo.`);
+            agregarSistema(`Conectado a #${canal}.`);
         };
 
         ws.onmessage = (event) => {
             const lineas = event.data.split("\r\n");
             lineas.forEach(linea => {
+                if (!linea) return;
+
                 if (linea.startsWith("PING")) {
                     ws.send("PONG :tmi.twitch.tv");
                     return;
                 }
-                if (linea.includes("PRIVMSG")) {
-                    const matchColor = linea.match(/color=(#[0-9A-Fa-f]{6})/);
-                    const matchName = linea.match(/display-name=([^;]+)/);
-                    const matchMsg = linea.match(/PRIVMSG #[^\s]+ :(.*)/);
 
-                    if (matchMsg) {
-                        const color = matchColor ? matchColor[1] : "#bf94ff";
-                        const nombre = (matchName && matchName[1]) ? matchName[1] : "Usuario";
-                        agregarMensaje(nombre, color, matchMsg[1]);
+                // Captura el room-id desde ROOMSTATE por si falló decapi.me
+                if (linea.includes(" ROOMSTATE ")) {
+                    const tags = parsearTagsIRC(linea);
+                    if (tags["room-id"]) {
+                        cargarEmotesCanalBTTV(tags["room-id"], (cantidad) => {
+                            agregarSistema(`BetterTTV activo (+${cantidad} emotes del canal).`);
+                        });
                     }
+                    return;
+                }
+
+                if (linea.includes(" PRIVMSG ")) {
+                    const tags = parsearTagsIRC(linea);
+                    const matchMsg = linea.match(/PRIVMSG #[^\s]+ :(.*)/);
+                    if (!matchMsg) return;
+
+                    let textoMensaje = matchMsg[1];
+                    // Limpia formato de comandos /me
+                    if (textoMensaje.startsWith("\u0001ACTION ") && textoMensaje.endsWith("\u0001")) {
+                        textoMensaje = textoMensaje.slice(8, -1);
+                    }
+
+                    const color = tags["color"] || "#bf94ff";
+                    const nombre = tags["display-name"] || "Usuario";
+                    const emotesTag = tags["emotes"] || "";
+
+                    agregarMensaje(nombre, color, textoMensaje, emotesTag);
                 }
             });
         };
 
         ws.onerror = () => {
             agregarSistema("Error de conexión al chat de Twitch.");
+        };
+
+        ws.onclose = () => {
+            if (twitchSocket === ws) {
+                twitchSocket = null;
+            }
         };
     } catch (err) {
         agregarSistema("No se pudo iniciar la conexión WebSocket.");
